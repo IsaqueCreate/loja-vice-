@@ -38,6 +38,7 @@ def salvar(arquivo, dados):
 produtos = carregar("produtos.json", {})
 pedidos = carregar("pedidos.json", {})
 contador = carregar("contador.json", {"numero": 0})
+config = carregar("config.json", {})
 
 
 def proximo_pedido():
@@ -162,7 +163,35 @@ class PedidoView(discord.ui.View):
                 ephemeral=True
             )
 
+        if pedido.get("status") != "🕒 AGUARDANDO PAGAMENTO":
+            return await interaction.response.send_message(
+                "❌ Este pedido já foi processado.",
+                ephemeral=True
+            )
+
+        produto = produtos.get(pedido["produto"])
+
+        if produto is None:
+            return await interaction.response.send_message(
+                "❌ Produto não encontrado no estoque.",
+                ephemeral=True
+            )
+
+        estoque = int(produto.get("estoque", 0))
+        quantidade = int(pedido.get("quantidade", 0))
+
+        if quantidade <= 0 or estoque < quantidade:
+            return await interaction.response.send_message(
+                "❌ Estoque insuficiente! Não foi possível confirmar.",
+                ephemeral=True
+            )
+
+        produto["estoque"] = estoque - quantidade
+        pedido["estoque_descontado"] = True
         pedido["status"] = "✅ PAGAMENTO CONFIRMADO"
+
+        salvar("produtos.json", produtos)
+        await atualizar_painel()
         salvar("pedidos.json", pedidos)
 
         await interaction.response.edit_message(
@@ -241,6 +270,14 @@ class QuantidadeModal(discord.ui.Modal):
         if self.nome not in produtos:
             return await interaction.response.send_message(
                 "❌ Produto indisponível.",
+                ephemeral=True
+            )
+
+        estoque = int(produtos[self.nome].get("estoque", 0))
+
+        if quantidade > estoque:
+            return await interaction.response.send_message(
+                f"❌ Estoque insuficiente! Disponível: {estoque} unidade(s).",
                 ephemeral=True
             )
 
@@ -362,7 +399,11 @@ class SeletorProduto(discord.ui.Select):
             opcoes.append(
                 discord.SelectOption(
                     label=nome[:100],
-                    description=dinheiro(float(dados["preco"]))[:100],
+                    description=(
+                        "🔴 ESGOTADO — ⏳ Espere novo estoque!"
+                        if int(dados.get("estoque", 0)) <= 0
+                        else f"{dinheiro(float(dados['preco']))} | 📦 Estoque: {dados.get('estoque', 0)}"
+                    )[:100],
                     value=nome
                 )
             )
@@ -391,6 +432,12 @@ class SeletorProduto(discord.ui.Select):
                 ephemeral=True
             )
 
+        if int(produtos[nome].get("estoque", 0)) <= 0:
+            return await interaction.response.send_message(
+                "🔴 ESGOTADO — ⏳ Espere novo estoque!",
+                ephemeral=True
+            )
+
         await interaction.response.send_modal(
             QuantidadeModal(nome)
         )
@@ -407,6 +454,42 @@ class SeletorView(discord.ui.View):
 # COMANDO PAINEL
 # ==============================
 
+def criar_embed_painel():
+    embed = discord.Embed(
+        title="🛍️ VICE STORE",
+        description=(
+            "🎈 Bem-vindo à nossa loja!\n\n"
+            "🛒 Escolha seu produto no menu abaixo.\n\n"
+            "🎟️ Seu pedido terá um canal privado.\n\n"
+            "💰 Atendimento seguro e organizado!"
+        ),
+        color=discord.Color.gold()
+    )
+    embed.set_footer(text="VICE STORE • Boas compras!")
+    return embed
+
+
+async def atualizar_painel():
+    canal_id = config.get("painel_canal_id")
+    mensagem_id = config.get("painel_mensagem_id")
+
+    if not canal_id or not mensagem_id:
+        return
+
+    try:
+        canal = bot.get_channel(int(canal_id))
+        if canal is None:
+            canal = await bot.fetch_channel(int(canal_id))
+
+        mensagem = await canal.fetch_message(int(mensagem_id))
+        await mensagem.edit(
+            embed=criar_embed_painel(),
+            view=SeletorView()
+        )
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+        print("Não foi possível atualizar o painel publicado.")
+
+
 @bot.tree.command(
     name="painel",
     description="Publicar painel da loja"
@@ -419,23 +502,15 @@ async def painel(interaction: discord.Interaction):
             ephemeral=True
         )
 
-    embed = discord.Embed(
-        title="🛍️ VICE STORE",
-        description=(
-            "🎈 Bem-vindo à nossa loja!\n\n"
-            "🛒 Escolha seu produto no menu abaixo.\n\n"
-            "🎟️ Seu pedido terá um canal privado.\n\n"
-            "💰 Atendimento seguro e organizado!"
-        ),
-        color=discord.Color.gold()
-    )
-
-    embed.set_footer(text="VICE STORE • Boas compras!")
-
     await interaction.response.send_message(
-        embed=embed,
+        embed=criar_embed_painel(),
         view=SeletorView()
     )
+
+    mensagem = await interaction.original_response()
+    config["painel_canal_id"] = mensagem.channel.id
+    config["painel_mensagem_id"] = mensagem.id
+    salvar("config.json", config)
 
 
 # ==============================
@@ -449,12 +524,14 @@ async def painel(interaction: discord.Interaction):
 @app_commands.describe(
     nome="Nome do produto",
     preco="Preço em reais",
+    estoque="Quantidade inicial em estoque",
     descricao="Descrição do produto"
 )
 async def adicionar_produto(
     interaction: discord.Interaction,
     nome: str,
     preco: float,
+    estoque: int,
     descricao: str = "Sem descrição"
 ):
 
@@ -464,17 +541,19 @@ async def adicionar_produto(
             ephemeral=True
         )
 
-    if preco <= 0 or nome in produtos or len(nome) > 100 or len(produtos) >= 25:
+    if preco <= 0 or estoque < 0 or nome in produtos or len(nome) > 100 or len(produtos) >= 25:
         return await interaction.response.send_message(
             "❌ Dados inválidos ou limite de 25 produtos atingido.",
             ephemeral=True
         )
     produtos[nome] = {
         "preco": preco,
+        "estoque": estoque,
         "descricao": descricao
     }
 
     salvar("produtos.json", produtos)
+    await atualizar_painel()
 
     await interaction.response.send_message(
         f"✅ Produto **{nome}** adicionado por {dinheiro(preco)}!",
@@ -491,13 +570,12 @@ async def adicionar_produto(
     description="Adicionar vários produtos de uma vez"
 )
 @app_commands.describe(
-    itens="Produtos no formato Nome;Preço;Descrição, separados por |"
+    itens="Formato Nome;Preço;Estoque;Descrição, separados por |"
 )
 async def adicionar_varios(
     interaction: discord.Interaction,
     itens: str
 ):
-
     if not autorizado(interaction):
         return await interaction.response.send_message(
             "❌ Você não tem autorização.",
@@ -509,16 +587,17 @@ async def adicionar_varios(
 
     try:
         for linha in linhas:
-            partes = linha.strip().split(";", 2)
+            partes = linha.strip().split(";", 3)
 
-            if len(partes) != 3:
+            if len(partes) != 4:
                 raise ValueError
 
             nome = partes[0].strip()
             preco = float(partes[1].strip())
-            descricao = partes[2].strip()
+            estoque = int(partes[2].strip())
+            descricao = partes[3].strip()
 
-            if not nome or len(nome) > 100 or preco <= 0:
+            if not nome or len(nome) > 100 or preco <= 0 or estoque < 0:
                 raise ValueError
 
             if nome in produtos or nome in novos:
@@ -526,6 +605,7 @@ async def adicionar_varios(
 
             novos[nome] = {
                 "preco": preco,
+                "estoque": estoque,
                 "descricao": descricao
             }
 
@@ -537,12 +617,13 @@ async def adicionar_varios(
 
     except ValueError:
         return await interaction.response.send_message(
-            "❌ Formato inválido. Confira os produtos e preços.",
+            "❌ Formato inválido. Use Nome;Preço;Estoque;Descrição.",
             ephemeral=True
         )
 
     produtos.update(novos)
     salvar("produtos.json", produtos)
+    await atualizar_painel()
 
     await interaction.response.send_message(
         f"💰🎈 {len(novos)} produto(s) adicionados à VICE STORE!",
@@ -580,11 +661,61 @@ async def remover_produto(
 
     del produtos[nome]
     salvar("produtos.json", produtos)
+    await atualizar_painel()
 
     await interaction.response.send_message(
         f"🗑️ Produto **{nome}** removido da loja!",
         ephemeral=True
     )
+# ==============================
+# RESTOCAR PRODUTOS
+# ==============================
+
+@bot.tree.command(
+    name="restocar",
+    description="Adicionar unidades ao estoque de um produto"
+)
+@app_commands.describe(
+    nome="Nome exato do produto",
+    quantidade="Quantidade que deseja adicionar"
+)
+async def restocar(
+    interaction: discord.Interaction,
+    nome: str,
+    quantidade: int
+):
+
+    if not autorizado(interaction):
+        return await interaction.response.send_message(
+            "❌ Você não tem autorização.",
+            ephemeral=True
+        )
+
+    if nome not in produtos:
+        return await interaction.response.send_message(
+            "❌ Produto não encontrado.",
+            ephemeral=True
+        )
+
+    if quantidade <= 0:
+        return await interaction.response.send_message(
+            "❌ A quantidade precisa ser maior que zero.",
+            ephemeral=True
+        )
+
+    estoque_atual = int(produtos[nome].get("estoque", 0))
+    produtos[nome]["estoque"] = estoque_atual + quantidade
+
+    salvar("produtos.json", produtos)
+    await atualizar_painel()
+
+    await interaction.response.send_message(
+        f"📦 Estoque atualizado! **{nome}** agora tem "
+        f"**{produtos[nome]['estoque']} unidade(s)**.",
+        ephemeral=True
+    )
+
+
 # ==============================
 # CONSULTAR VENDAS
 # ==============================
