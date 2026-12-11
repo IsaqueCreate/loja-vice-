@@ -1,0 +1,22 @@
+{
+    "Sensi Sansung": {
+        "preco": 9.99,
+        "estoque": 5,
+        "descricao": "Sem descrição"
+    },
+    "Sensi Xiaomi": {
+        "preco": 8.99,
+        "estoque": 5,
+        "descricao": "Sem descrição"
+    },
+    "Sensi Motorola": {
+        "preco": 10.99,
+        "estoque": 5,
+        "descricao": "Sem descrição"
+    },
+    "Sensi Iphone": {
+        "preco": 12.99,
+        "estoque": 5,
+        "descricao": "Sem descrição"
+    }
+}
