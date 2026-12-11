@@ -470,6 +470,8 @@ def criar_embed_painel():
         name="VICE CITY • DIGITAL MARKET",
         icon_url=bot.user.display_avatar.url
     )
+
+    embed.set_thumbnail(url=bot.user.display_avatar.url)
     if not produtos:
         embed.add_field(
             name="📦 CATÁLOGO",
