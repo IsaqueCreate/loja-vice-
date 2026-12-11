@@ -467,9 +467,9 @@ def criar_embed_painel():
     )
 
     embed.set_author(
-        name="VICE CITY • DIGITAL MARKET"
+        name="VICE CITY • DIGITAL MARKET",
+        icon_url=bot.user.display_avatar.url
     )
-
     if not produtos:
         embed.add_field(
             name="📦 CATÁLOGO",
