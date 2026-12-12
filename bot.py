@@ -553,15 +553,23 @@ async def painel(interaction: discord.Interaction):
             ephemeral=True
         )
 
-    await interaction.response.send_message(
-        embed=criar_embed_painel(),
-        view=SeletorView()
-    )
+    if config.get("painel_canal_id") and config.get("painel_mensagem_id"):
+        await interaction.response.defer(ephemeral=True)
+        await atualizar_painel()
+        await interaction.followup.send(
+            "✅ Painel atualizado com sucesso!",
+            ephemeral=True
+        )
+    else:
+        await interaction.response.send_message(
+            embed=criar_embed_painel(),
+            view=SeletorView()
+        )
 
-    mensagem = await interaction.original_response()
-    config["painel_canal_id"] = mensagem.channel.id
-    config["painel_mensagem_id"] = mensagem.id
-    salvar("config.json", config)
+        mensagem = await interaction.original_response()
+        config["painel_canal_id"] = mensagem.channel.id
+        config["painel_mensagem_id"] = mensagem.id
+        salvar("config.json", config)
 
 
 # ==============================
