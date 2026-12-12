@@ -498,7 +498,7 @@ def criar_embed_painel():
         embed.add_field(
             name=f"📦 {nome}"[:256],
             value=detalhes[:1024],
-            inline=False
+            inline=True
         )
 
     embed.add_field(
