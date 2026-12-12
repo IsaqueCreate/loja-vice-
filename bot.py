@@ -555,21 +555,55 @@ async def painel(interaction: discord.Interaction):
 
     if config.get("painel_canal_id") and config.get("painel_mensagem_id"):
         await interaction.response.defer(ephemeral=True)
-        await atualizar_painel()
-        await interaction.followup.send(
-            "✅ Painel atualizado com sucesso!",
-            ephemeral=True
-        )
-    else:
-        await interaction.response.send_message(
+
+        try:
+            canal = bot.get_channel(int(config["painel_canal_id"]))
+            if canal is None:
+                canal = await bot.fetch_channel(int(config["painel_canal_id"]))
+
+            mensagem = await canal.fetch_message(int(config["painel_mensagem_id"]))
+            await mensagem.edit(
+                embed=criar_embed_painel(),
+                view=SeletorView()
+            )
+
+            return await interaction.followup.send(
+                "✅ Painel atualizado com sucesso!",
+                ephemeral=True
+            )
+
+        except discord.NotFound:
+            print("Painel antigo não encontrado. Publicando um novo.")
+
+        except (discord.Forbidden, discord.HTTPException) as erro:
+            return await interaction.followup.send(
+                f"❌ Não foi possível atualizar o painel: {erro}",
+                ephemeral=True
+            )
+
+        mensagem = await interaction.channel.send(
             embed=criar_embed_painel(),
             view=SeletorView()
         )
 
-        mensagem = await interaction.original_response()
         config["painel_canal_id"] = mensagem.channel.id
         config["painel_mensagem_id"] = mensagem.id
         salvar("config.json", config)
+
+        return await interaction.followup.send(
+            "✅ O painel antigo foi apagado. Um novo painel foi publicado!",
+            ephemeral=True
+        )
+
+    await interaction.response.send_message(
+        embed=criar_embed_painel(),
+        view=SeletorView()
+    )
+
+    mensagem = await interaction.original_response()
+    config["painel_canal_id"] = mensagem.channel.id
+    config["painel_mensagem_id"] = mensagem.id
+    salvar("config.json", config)
 
 
 # ==============================
