@@ -461,7 +461,8 @@ def criar_embed_painel():
             "✨ **PREMIUM DIGITAL SHOP**\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "🎈 Bem-vindo à nossa loja!\n"
-            "🛒 Confira nossos produtos e escolha o seu abaixo."
+            "🛒 Escolha seu produto no catálogo abaixo.\n\n"
+            "**📦 CATÁLOGO**"
         ),
         color=discord.Color.from_rgb(75, 85, 255)
     )
@@ -473,10 +474,11 @@ def criar_embed_painel():
 
     embed.set_thumbnail(url=bot.user.display_avatar.url)
     embed.set_image(url="https://cdn.discordapp.com/attachments/1578835122013216879/1581074968597364847/file_00000000283c820e839ce4c96c5ce688.gif?ex=6b1dca4f&is=6b1c78cf&hm=6e5169819e78b93e5ba35061f6fb3ba8f72a89df4bd89789f7672b9e3822e590&")
+
     if not produtos:
         embed.add_field(
             name="📦 CATÁLOGO",
-            value="Nenhum produto cadastrado no momento.",
+            value="Nenhum produto cadastrado.",
             inline=False
         )
 
@@ -484,16 +486,17 @@ def criar_embed_painel():
         preco = float(dados.get("preco", 0))
         estoque = int(dados.get("estoque", 0))
 
-        if estoque > 0:
-            status = f"🟢 **DISPONÍVEL** • {estoque} unidades"
-        else:
-            status = "🔴 **ESGOTADO** • Aguarde reposição"
+        status = (
+            f"🟢 {estoque} unidades"
+            if estoque > 0
+            else "🔴 ESGOTADO"
+        )
 
         descricao = str(dados.get("descricao", ""))
         detalhes = f"💰 **{dinheiro(preco)}**\n{status}"
 
         if descricao and descricao != "Sem descrição":
-            detalhes += f"\n📝 {descricao[:200]}"
+            detalhes += f"\n📝 {descricao[:100]}"
 
         embed.add_field(
             name=f"📦 {nome}"[:256],
@@ -502,11 +505,10 @@ def criar_embed_painel():
         )
 
     embed.add_field(
-        name="🛍️ COMO COMPRAR",
+        name="━━━━━━━━━━━━━━━━━━━━\n🛍️ COMO COMPRAR",
         value=(
             "Selecione seu produto no menu abaixo.\n"
-            "🎟️ Seu pedido terá um canal privado.\n"
-            "💰 Atendimento organizado e seguro!"
+            "🎟️ Pedido em canal privado."
         ),
         inline=False
     )
