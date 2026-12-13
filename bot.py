@@ -455,28 +455,13 @@ class SeletorView(discord.ui.View):
 # ==============================
 
 def criar_embed_painel():
-    linhas = []
-
-    for nome, dados in list(produtos.items())[:25]:
-        preco = float(dados.get("preco", 0))
-        estoque = int(dados.get("estoque", 0))
-
-        status = f"🟢 {estoque} disponíveis" if estoque > 0 else "🔴 Esgotado"
-
-        linhas.append(
-            f"📦 **{nome[:50]}** — 💰 **{dinheiro(preco)}** • {status}"
-        )
-
-    catalogo = "\\n".join(linhas) if linhas else "📦 Nenhum produto cadastrado."
-
     embed = discord.Embed(
         title="💠 VICE STORE",
         description=(
             "✨ **PREMIUM DIGITAL SHOP**\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            f"{catalogo}\n"
-            "━━━━━━━━━━━━━━━━━━━━\n"
-            "🛒 Selecione seu produto no menu abaixo!"
+            "🎈 Bem-vindo à nossa loja!\n"
+            "🛒 Confira nossos produtos e escolha o seu abaixo."
         ),
         color=discord.Color.from_rgb(75, 85, 255)
     )
@@ -490,7 +475,9 @@ def criar_embed_painel():
         url="https://cdn.discordapp.com/attachments/1578835122013216879/1581074968597364847/file_00000000283c820e839ce4c96c5ce688.gif?ex=6b1dca4f&is=6b1c78cf&hm=6e5169819e78b93e5ba35061f6fb3ba8f72a89df4bd89789f7672b9e3822e590&"
     )
 
-    embed.set_footer(text="VICE STORE • TECNOLOGIA E QUALIDADE 💙💜")
+    embed.set_footer(
+        text="VICE STORE • TECNOLOGIA E QUALIDADE 💙💜"
+    )
 
     return embed
 
