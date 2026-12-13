@@ -476,7 +476,7 @@ def criar_embed_painel():
         embed.add_field(
             name="📦 CATÁLOGO",
             value="Nenhum produto cadastrado no momento.",
-            inline=False
+            inline=True
         )
 
     for nome, dados in list(produtos.items())[:25]:
@@ -497,7 +497,7 @@ def criar_embed_painel():
         embed.add_field(
             name=f"📦 {nome}"[:256],
             value=detalhes[:1024],
-            inline=False
+            inline=True
         )
 
     embed.add_field(
