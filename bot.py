@@ -844,7 +844,7 @@ async def cadastrar_pix(interaction: discord.Interaction, chave: str):
 # SISTEMA DE TICKETS
 # ==============================
 
-TICKET_CANAL_ID = 1570045829538906183
+TICKET_CANAL_ID = 1584208951501783221
 TICKET_DESTINO_ID = 1584208951501783221
 
 TICKET_CATEGORIAS = {
