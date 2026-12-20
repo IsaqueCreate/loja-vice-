@@ -841,11 +841,11 @@ async def cadastrar_pix(interaction: discord.Interaction, chave: str):
     )
 
 # ==============================
-# SISTEMA DE TICKETS VICE STORE
+# SISTEMA DE TICKETS
 # ==============================
 
 TICKET_CANAL_ID = 1570045829538906183
-TICKET_CATEGORIA_ID = 1569537377079136338
+TICKET_DESTINO_ID = 1584208951501783221
 
 TICKET_CATEGORIAS = {
     "suporte": ("🛠️", "Suporte geral"),
@@ -1085,8 +1085,23 @@ class TicketCategoriaSelect(discord.ui.Select):
                     ephemeral=True
                 )
 
-            categoria = painel.category
-
+            destino = guild.get_channel(TICKET_DESTINO_ID)
+            if destino is None:
+                try:
+                    destino = await guild.fetch_channel(TICKET_DESTINO_ID)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    return await interaction.followup.send(
+                        "❌ Canal de destino dos tickets não encontrado.",
+                        ephemeral=True
+                    )
+            
+            if not isinstance(destino, discord.TextChannel):
+                return await interaction.followup.send(
+                    "❌ O canal de destino precisa ser um canal de texto.",
+                    ephemeral=True
+                )
+            
+            categoria = destino.category
             permissoes = {
                 guild.default_role: discord.PermissionOverwrite(
                     view_channel=False
@@ -1134,11 +1149,12 @@ class TicketCategoriaSelect(discord.ui.Select):
                     ephemeral=True
                 )
 
-            tickets[uid] = {
-                "canal_id": canal.id,
-                "categoria": chave,
-                "cliente": interaction.user.id
-            }
+            try:
+                await canal.edit(position=destino.position + 1)
+            except discord.HTTPException:
+                pass
+            
+            tickets[uid] = {"canal_id": canal.id, "categoria": chave, "cliente": interaction.user.id}
             salvar_tickets()
 
             embed = discord.Embed(
