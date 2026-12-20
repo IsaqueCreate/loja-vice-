@@ -223,7 +223,7 @@ class PedidoView(discord.ui.View):
             )
 
         await interaction.response.send_message(
-            "🔒💰 Pedido encerrado! Este canal será excluído em 20 segundos. 🎈"
+            "🔒💰 Pedido encerrado! Este tópico será excluído em 20 segundos. 🎈"
         )
 
         await interaction.channel.edit(
@@ -844,7 +844,7 @@ async def cadastrar_pix(interaction: discord.Interaction, chave: str):
 # SISTEMA DE TICKETS
 # ==============================
 
-TICKET_CANAL_ID = 1584208951501783221
+TICKET_CANAL_ID = 1570045829538906183
 TICKET_DESTINO_ID = 1584208951501783221
 
 TICKET_CATEGORIAS = {
@@ -976,7 +976,7 @@ class TicketFecharView(discord.ui.View):
                 item.disabled = True
 
             await interaction.response.send_message(
-                "🔒 Atendimento encerrado! Este canal será excluído em 20 segundos."
+                "🔒 Atendimento encerrado! Este tópico será excluído em 20 segundos."
             )
 
             try:
@@ -1046,15 +1046,12 @@ class TicketCategoriaSelect(discord.ui.Select):
             existente = tickets.get(uid)
 
             if existente:
-                canal_existente = interaction.guild.get_channel(
-                    int(existente.get("canal_id", 0))
-                )
+                ticket_id = int(existente.get("canal_id", 0))
+                canal_existente = interaction.guild.get_thread(ticket_id)
 
                 if canal_existente is None:
                     try:
-                        canal_existente = await interaction.guild.fetch_channel(
-                            int(existente["canal_id"])
-                        )
+                        canal_existente = await interaction.guild.fetch_channel(ticket_id)
                     except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                         canal_existente = None
 
@@ -1101,58 +1098,47 @@ class TicketCategoriaSelect(discord.ui.Select):
                     ephemeral=True
                 )
             
-            categoria = destino.category
-            permissoes = {
-                guild.default_role: discord.PermissionOverwrite(
-                    view_channel=False
-                ),
-                interaction.user: discord.PermissionOverwrite(
-                    view_channel=True,
-                    send_messages=True,
-                    read_message_history=True,
-                    attach_files=True,
-                    embed_links=True
-                )
-            }
-
-            for cargo in guild.roles:
-                if cargo.name in [CARGO_RESPONSAVEL, CARGO_ADMIN]:
-                    permissoes[cargo] = discord.PermissionOverwrite(
-                        view_channel=True,
-                        send_messages=True,
-                        read_message_history=True,
-                        manage_messages=True
-                    )
-
             chave = self.values[0]
             emoji, nome = TICKET_CATEGORIAS[chave]
-            nome_canal = f"{chave}-{interaction.user.name}".lower()
-            nome_canal = nome_canal.replace(" ", "-")[:90]
+            nome_canal = f"{emoji}-{chave}-{interaction.user.name}"[:100]
 
             try:
-                canal = await guild.create_text_channel(
+                canal = await destino.create_thread(
                     name=nome_canal,
-                    category=categoria,
-                    overwrites=permissoes,
-                    topic=f"TICKET:{uid}:{chave}",
-                    reason="Novo ticket de atendimento"
+                    type=discord.ChannelType.private_thread,
+                    invitable=False,
+                    auto_archive_duration=1440,
+                    reason="Novo ticket privado de atendimento"
                 )
+
+                # Adicionar o cliente ao tópico privado.
+                await canal.add_user(interaction.user)
+
+                # Adicionar os membros da equipe ao tópico.
+                for cargo in guild.roles:
+                    if cargo.name in [CARGO_RESPONSAVEL, CARGO_ADMIN]:
+                        for membro in cargo.members:
+                            if membro.bot:
+                                continue
+                            try:
+                                await canal.add_user(membro)
+                            except discord.HTTPException as erro:
+                                print(
+                                    f"[TICKETS] Não foi possível adicionar "
+                                    f"{membro}: {erro}"
+                                )
+
             except discord.Forbidden:
                 return await interaction.followup.send(
-                    "❌ Preciso da permissão Gerenciar Canais.",
+                    "❌ Preciso das permissões Criar tópicos privados e Gerenciar tópicos.",
                     ephemeral=True
                 )
             except discord.HTTPException as erro:
-                print(f"[TICKETS] Erro ao criar canal: {erro}")
+                print(f"[TICKETS] Erro ao criar tópico: {erro}")
                 return await interaction.followup.send(
-                    "❌ Não consegui criar o ticket. Tente novamente.",
+                    "❌ Não consegui criar o ticket. Verifique as permissões do bot.",
                     ephemeral=True
                 )
-
-            try:
-                await canal.edit(position=destino.position + 1)
-            except discord.HTTPException:
-                pass
             
             tickets[uid] = {"canal_id": canal.id, "categoria": chave, "cliente": interaction.user.id}
             salvar_tickets()
