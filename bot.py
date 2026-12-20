@@ -16,7 +16,7 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 CATEGORIA_ID = 1577007160171176006
 
 CARGO_RESPONSAVEL = "Dono"
-CARGO_ADMIN = "Loja OFC"
+CARGO_ADMIN = "Suporte"
 
 # ==============================
 # ARQUIVOS E DADOS
@@ -79,6 +79,9 @@ bot = commands.Bot(
     command_prefix="!",
     intents=intents
 )
+
+import sorteios
+sorteios.registrar(bot)
 
 
 # ==============================
