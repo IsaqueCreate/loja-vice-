@@ -1206,7 +1206,8 @@ def embed_ticket_painel():
             "🛠️ **Suporte geral**\n"
             "💸 **Reembolso**\n"
             "🚨 **Denúncias**\n"
-            "📢 **Divulgação**\n\n"
+            "📢 **Divulgação**\n"
+            "🎁 **Receber evento**\n\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "🔒 Cada usuário pode ter apenas um ticket aberto por vez."
         ),
