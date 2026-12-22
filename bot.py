@@ -854,7 +854,8 @@ TICKET_CATEGORIAS = {
     "suporte": ("🛠️", "Suporte geral"),
     "reembolso": ("💸", "Reembolso"),
     "denuncia": ("🚨", "Denúncias"),
-    "divulgacao": ("📢", "Divulgação")
+    "divulgacao": ("📢", "Divulgação"),
+    "evento": ("🎁", "Receber evento")
 }
 
 tickets = carregar("tickets.json", {})
