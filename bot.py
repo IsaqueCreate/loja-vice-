@@ -855,6 +855,7 @@ TICKET_CATEGORIAS = {
     "reembolso": ("💸", "Reembolso"),
     "denuncia": ("🚨", "Denúncias"),
     "divulgacao": ("📢", "Divulgação"),
+    "vagas": ("📥", "Vagas"),
     "evento": ("🎁", "Receber evento")
 }
 
@@ -1207,6 +1208,7 @@ def embed_ticket_painel():
             "💸 **Reembolso**\n"
             "🚨 **Denúncias**\n"
             "📢 **Divulgação**\n"
+            "📥 **Vagas**\n"
             "🎁 **Receber evento**\n\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "🔒 Cada usuário pode ter apenas um ticket aberto por vez."
