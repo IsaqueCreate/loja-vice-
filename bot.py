@@ -477,7 +477,7 @@ def criar_embed_painel():
     )
 
     embed.set_thumbnail(
-        url="https://cdn.discordapp.com/attachments/1578835122013216879/1581074968597364847/file_00000000283c820e839ce4c96c5ce688.gif?ex=6b1dca4f&is=6b1c78cf&hm=6e5169819e78b93e5ba35061f6fb3ba8f72a89df4bd89789f7672b9e3822e590&"
+        url="https://cdn.discordapp.com/attachments/1578835122013216879/1582555524497678386/vice_store.gif?ex=6b1dca4f&is=6b1c78cf&hm=6e5169819e78b93e5ba35061f6fb3ba8f72a89df4bd89789f7672b9e3822e590&"
     )
 
     embed.set_footer(
