@@ -531,7 +531,8 @@ async def painel(interaction: discord.Interaction):
             mensagem = await canal.fetch_message(int(config["painel_mensagem_id"]))
             await mensagem.edit(
                 embed=criar_embed_painel(),
-                view=SeletorView()
+                view=SeletorView(),
+                attachments=[]
             )
 
             return await interaction.followup.send(
