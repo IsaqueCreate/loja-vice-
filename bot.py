@@ -37,7 +37,13 @@ def salvar(arquivo, dados):
         json.dump(dados, f, ensure_ascii=False, indent=4)
 
 
-produtos = carregar("produtos.json", {})
+produtos_por_servidor = carregar("produtos_por_servidor.json", {})
+
+def carregar_produtos(guild_id):
+    return produtos_por_servidor.setdefault(str(guild_id), {})
+
+def salvar_produtos():
+    salvar("produtos_por_servidor.json", produtos_por_servidor)
 pedidos = carregar("pedidos.json", {})
 contador = carregar("contador.json", {"numero": 0})
 config = carregar("config.json", {})
@@ -177,7 +183,9 @@ class PedidoView(discord.ui.View):
                 ephemeral=True
             )
 
-        produto = produtos.get(pedido["produto"])
+        guild_id = pedido.get("guild_id") or interaction.guild.id
+        catalogo = carregar_produtos(guild_id)
+        produto = catalogo.get(pedido["produto"])
 
         if produto is None:
             return await interaction.response.send_message(
@@ -198,7 +206,7 @@ class PedidoView(discord.ui.View):
         pedido["estoque_descontado"] = True
         pedido["status"] = "✅ PAGAMENTO CONFIRMADO"
 
-        salvar("produtos.json", produtos)
+        salvar_produtos()
         await atualizar_painel()
         salvar("pedidos.json", pedidos)
 
@@ -260,6 +268,12 @@ class QuantidadeModal(discord.ui.Modal):
         self.add_item(self.quantidade)
 
     async def on_submit(self, interaction):
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Use a loja dentro do servidor.",
+                ephemeral=True
+            )
+        catalogo = carregar_produtos(interaction.guild.id)
 
         try:
             quantidade = int(self.quantidade.value)
@@ -275,13 +289,13 @@ class QuantidadeModal(discord.ui.Modal):
                 ephemeral=True
             )
 
-        if self.nome not in produtos:
+        if self.nome not in catalogo:
             return await interaction.response.send_message(
                 "❌ Produto indisponível.",
                 ephemeral=True
             )
 
-        estoque = int(produtos[self.nome].get("estoque", 0))
+        estoque = int(catalogo[self.nome].get("estoque", 0))
 
         if quantidade > estoque:
             return await interaction.response.send_message(
@@ -316,7 +330,7 @@ class QuantidadeModal(discord.ui.Modal):
                 ephemeral=True
             )
 
-        dados = produtos[self.nome]
+        dados = catalogo[self.nome]
         preco = float(dados["preco"])
         total = preco * quantidade
 
@@ -368,7 +382,8 @@ class QuantidadeModal(discord.ui.Modal):
             "preco": preco,
             "total": total,
             "status": "🕒 AGUARDANDO PAGAMENTO",
-            "canal_id": canal.id
+            "canal_id": canal.id,
+            "guild_id": guild.id
         }
 
         salvar("pedidos.json", pedidos)
@@ -399,11 +414,12 @@ class QuantidadeModal(discord.ui.Modal):
 
 class SeletorProduto(discord.ui.Select):
 
-    def __init__(self):
+    def __init__(self, guild_id):
+        catalogo = carregar_produtos(guild_id)
 
         opcoes = []
 
-        for nome, dados in list(produtos.items())[:25]:
+        for nome, dados in list(catalogo.items())[:25]:
             opcoes.append(
                 discord.SelectOption(
                     label=nome[:100],
@@ -432,15 +448,21 @@ class SeletorProduto(discord.ui.Select):
 
     async def callback(self, interaction):
 
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Use a loja dentro do servidor.",
+                ephemeral=True
+            )
+        catalogo = carregar_produtos(interaction.guild.id)
         nome = self.values[0]
 
-        if nome == "vazio" or nome not in produtos:
+        if nome == "vazio" or nome not in catalogo:
             return await interaction.response.send_message(
                 "❌ Produto indisponível.",
                 ephemeral=True
             )
 
-        if int(produtos[nome].get("estoque", 0)) <= 0:
+        if int(catalogo[nome].get("estoque", 0)) <= 0:
             return await interaction.response.send_message(
                 "🔴 ESGOTADO — ⏳ Espere novo estoque!",
                 ephemeral=True
@@ -453,9 +475,9 @@ class SeletorProduto(discord.ui.Select):
 
 class SeletorView(discord.ui.View):
 
-    def __init__(self):
+    def __init__(self, guild_id):
         super().__init__(timeout=None)
-        self.add_item(SeletorProduto())
+        self.add_item(SeletorProduto(guild_id))
 
 
 # ==============================
@@ -526,7 +548,7 @@ async def atualizar_painel():
 
             await mensagem.edit(
                 embed=criar_embed_painel(),
-                view=SeletorView()
+                view=SeletorView(int(guild_id))
             )
 
         except discord.NotFound:
@@ -592,7 +614,7 @@ async def painel(interaction: discord.Interaction):
 
             await mensagem.edit(
                 embed=criar_embed_painel(),
-                view=SeletorView(),
+                view=SeletorView(interaction.guild.id),
                 attachments=[]
             )
 
@@ -616,7 +638,7 @@ async def painel(interaction: discord.Interaction):
     try:
         mensagem = await interaction.channel.send(
             embed=criar_embed_painel(),
-            view=SeletorView()
+            view=SeletorView(interaction.guild.id)
         )
 
         paineis[guild_id] = {
@@ -659,6 +681,13 @@ async def adicionar_produto(
     estoque: int,
     descricao: str = "Sem descrição"
 ):
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.",
+            ephemeral=True
+        )
+    catalogo = carregar_produtos(interaction.guild.id)
+
 
     if not autorizado(interaction):
         return await interaction.response.send_message(
@@ -666,18 +695,18 @@ async def adicionar_produto(
             ephemeral=True
         )
 
-    if preco <= 0 or estoque < 0 or nome in produtos or len(nome) > 100 or len(produtos) >= 25:
+    if preco <= 0 or estoque < 0 or nome in catalogo or len(nome) > 100 or len(catalogo) >= 25:
         return await interaction.response.send_message(
-            "❌ Dados inválidos ou limite de 25 produtos atingido.",
+            "❌ Dados inválidos ou limite de 25 catalogo atingido.",
             ephemeral=True
         )
-    produtos[nome] = {
+    catalogo[nome] = {
         "preco": preco,
         "estoque": estoque,
         "descricao": descricao
     }
 
-    salvar("produtos.json", produtos)
+    salvar_produtos()
     await atualizar_painel()
 
     await interaction.response.send_message(
@@ -701,6 +730,13 @@ async def adicionar_varios(
     interaction: discord.Interaction,
     itens: str
 ):
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.",
+            ephemeral=True
+        )
+    catalogo = carregar_produtos(interaction.guild.id)
+
     if not autorizado(interaction):
         return await interaction.response.send_message(
             "❌ Você não tem autorização.",
@@ -725,7 +761,7 @@ async def adicionar_varios(
             if not nome or len(nome) > 100 or preco <= 0 or estoque < 0:
                 raise ValueError
 
-            if nome in produtos or nome in novos:
+            if nome in catalogo or nome in novos:
                 raise ValueError
 
             novos[nome] = {
@@ -734,9 +770,9 @@ async def adicionar_varios(
                 "descricao": descricao
             }
 
-        if len(produtos) + len(novos) > 25:
+        if len(catalogo) + len(novos) > 25:
             return await interaction.response.send_message(
-                "❌ A loja aceita no máximo 25 produtos.",
+                "❌ A loja aceita no máximo 25 catalogo.",
                 ephemeral=True
             )
 
@@ -746,8 +782,8 @@ async def adicionar_varios(
             ephemeral=True
         )
 
-    produtos.update(novos)
-    salvar("produtos.json", produtos)
+    catalogo.update(novos)
+    salvar_produtos()
     await atualizar_painel()
 
     await interaction.response.send_message(
@@ -771,6 +807,13 @@ async def remover_produto(
     interaction: discord.Interaction,
     nome: str
 ):
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.",
+            ephemeral=True
+        )
+    catalogo = carregar_produtos(interaction.guild.id)
+
 
     if not autorizado(interaction):
         return await interaction.response.send_message(
@@ -778,14 +821,14 @@ async def remover_produto(
             ephemeral=True
         )
 
-    if nome not in produtos:
+    if nome not in catalogo:
         return await interaction.response.send_message(
             "❌ Produto não encontrado.",
             ephemeral=True
         )
 
-    del produtos[nome]
-    salvar("produtos.json", produtos)
+    del catalogo[nome]
+    salvar_produtos()
     await atualizar_painel()
 
     await interaction.response.send_message(
@@ -809,6 +852,13 @@ async def restocar(
     nome: str,
     quantidade: int
 ):
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.",
+            ephemeral=True
+        )
+    catalogo = carregar_produtos(interaction.guild.id)
+
 
     if not autorizado(interaction):
         return await interaction.response.send_message(
@@ -816,7 +866,7 @@ async def restocar(
             ephemeral=True
         )
 
-    if nome not in produtos:
+    if nome not in catalogo:
         return await interaction.response.send_message(
             "❌ Produto não encontrado.",
             ephemeral=True
@@ -828,15 +878,15 @@ async def restocar(
             ephemeral=True
         )
 
-    estoque_atual = int(produtos[nome].get("estoque", 0))
-    produtos[nome]["estoque"] = estoque_atual + quantidade
+    estoque_atual = int(catalogo[nome].get("estoque", 0))
+    catalogo[nome]["estoque"] = estoque_atual + quantidade
 
-    salvar("produtos.json", produtos)
+    salvar_produtos()
     await atualizar_painel()
 
     await interaction.response.send_message(
         f"📦 Estoque atualizado! **{nome}** agora tem "
-        f"**{produtos[nome]['estoque']} unidade(s)**.",
+        f"**{catalogo[nome]['estoque']} unidade(s)**.",
         ephemeral=True
     )
 
@@ -850,6 +900,12 @@ async def restocar(
     description="Consultar pedidos da loja"
 )
 async def vendas(interaction: discord.Interaction):
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.",
+            ephemeral=True
+        )
+
 
     if not autorizado(interaction):
         return await interaction.response.send_message(
@@ -857,7 +913,11 @@ async def vendas(interaction: discord.Interaction):
             ephemeral=True
         )
 
-    if not pedidos:
+    pedidos_servidor = {
+        n: p for n, p in pedidos.items()
+        if str(p.get("guild_id", "1569537376110510160")) == str(interaction.guild.id)
+    }
+    if not pedidos_servidor:
         return await interaction.response.send_message(
             "📭 Nenhum pedido registrado.",
             ephemeral=True
@@ -867,7 +927,7 @@ async def vendas(interaction: discord.Interaction):
         f"Pedido #{numero} — {p['produto']} — "
         f"{p['quantidade']} unidade(s) — {dinheiro(p['total'])} — "
         f"{p['status']}"
-        for numero, p in list(pedidos.items())[-15:]
+        for numero, p in list(pedidos_servidor.items())[-15:]
     )
 
     await interaction.response.send_message(
@@ -1363,7 +1423,15 @@ async def painel_tickets(interaction: discord.Interaction):
 @bot.event
 async def on_ready():
 
-    bot.add_view(SeletorView())
+    for guild_id, dados in config.get("paineis", {}).items():
+        try:
+            bot.add_view(
+                SeletorView(int(guild_id)),
+                message_id=int(dados["mensagem_id"])
+            )
+        except (KeyError, TypeError, ValueError):
+            print(f"Não foi possível registrar o painel do servidor {guild_id}.")
+
     bot.add_view(PedidoView())
     bot.add_view(TicketPainelView())
     bot.add_view(TicketFecharView())
