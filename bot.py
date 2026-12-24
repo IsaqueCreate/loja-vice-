@@ -491,24 +491,52 @@ def criar_embed_painel():
 
 
 async def atualizar_painel():
-    canal_id = config.get("painel_canal_id")
-    mensagem_id = config.get("painel_mensagem_id")
+    paineis = config.setdefault("paineis", {})
+    alterou_config = False
 
-    if not canal_id or not mensagem_id:
-        return
+    # Migrar o painel antigo para o registro do servidor correto
+    canal_antigo = config.get("painel_canal_id")
+    mensagem_antiga = config.get("painel_mensagem_id")
 
-    try:
-        canal = bot.get_channel(int(canal_id))
-        if canal is None:
-            canal = await bot.fetch_channel(int(canal_id))
+    if canal_antigo and mensagem_antiga:
+        try:
+            canal = bot.get_channel(int(canal_antigo))
+            if canal is None:
+                canal = await bot.fetch_channel(int(canal_antigo))
 
-        mensagem = await canal.fetch_message(int(mensagem_id))
-        await mensagem.edit(
-            embed=criar_embed_painel(),
-            view=SeletorView()
-        )
-    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-        print("Não foi possível atualizar o painel publicado.")
+            guild_id = str(canal.guild.id)
+
+            if guild_id not in paineis:
+                paineis[guild_id] = {
+                    "canal_id": int(canal_antigo),
+                    "mensagem_id": int(mensagem_antiga)
+                }
+                alterou_config = True
+
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            print("Não foi possível migrar o painel antigo.")
+
+    for guild_id, dados in list(paineis.items()):
+        try:
+            canal = bot.get_channel(int(dados["canal_id"]))
+            if canal is None:
+                canal = await bot.fetch_channel(int(dados["canal_id"]))
+
+            mensagem = await canal.fetch_message(int(dados["mensagem_id"]))
+
+            await mensagem.edit(
+                embed=criar_embed_painel(),
+                view=SeletorView()
+            )
+
+        except discord.NotFound:
+            print(f"Painel não encontrado no servidor {guild_id}.")
+
+        except (discord.Forbidden, discord.HTTPException, KeyError, ValueError) as erro:
+            print(f"Erro ao atualizar painel do servidor {guild_id}: {erro}")
+
+    if alterou_config:
+        salvar("config.json", config)
 
 
 @bot.tree.command(
@@ -523,58 +551,91 @@ async def painel(interaction: discord.Interaction):
             ephemeral=True
         )
 
-    if config.get("painel_canal_id") and config.get("painel_mensagem_id"):
-        await interaction.response.defer(ephemeral=True)
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Este comando precisa ser usado dentro de um servidor.",
+            ephemeral=True
+        )
 
+    await interaction.response.defer(ephemeral=True)
+
+    paineis = config.setdefault("paineis", {})
+    guild_id = str(interaction.guild.id)
+    registro = paineis.get(guild_id)
+
+    # Compatibilidade com o painel antigo
+    if registro is None:
+        canal_antigo = config.get("painel_canal_id")
+        mensagem_antiga = config.get("painel_mensagem_id")
+
+        if canal_antigo and mensagem_antiga:
+            try:
+                canal = bot.get_channel(int(canal_antigo))
+                if canal is None:
+                    canal = await bot.fetch_channel(int(canal_antigo))
+
+                if canal.guild.id == interaction.guild.id:
+                    registro = {
+                        "canal_id": int(canal_antigo),
+                        "mensagem_id": int(mensagem_antiga)
+                    }
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
+
+    if registro:
         try:
-            canal = bot.get_channel(int(config["painel_canal_id"]))
+            canal = bot.get_channel(int(registro["canal_id"]))
             if canal is None:
-                canal = await bot.fetch_channel(int(config["painel_canal_id"]))
+                canal = await bot.fetch_channel(int(registro["canal_id"]))
 
-            mensagem = await canal.fetch_message(int(config["painel_mensagem_id"]))
+            mensagem = await canal.fetch_message(int(registro["mensagem_id"]))
+
             await mensagem.edit(
                 embed=criar_embed_painel(),
                 view=SeletorView(),
                 attachments=[]
             )
 
+            paineis[guild_id] = registro
+            salvar("config.json", config)
+
             return await interaction.followup.send(
-                "✅ Painel atualizado com sucesso!",
+                "✅ Painel atualizado com sucesso neste servidor!",
                 ephemeral=True
             )
 
         except discord.NotFound:
-            print("Painel antigo não encontrado. Publicando um novo.")
+            print("Painel antigo não encontrado. Publicando outro.")
 
-        except (discord.Forbidden, discord.HTTPException) as erro:
+        except (discord.Forbidden, discord.HTTPException, KeyError, ValueError) as erro:
             return await interaction.followup.send(
                 f"❌ Não foi possível atualizar o painel: {erro}",
                 ephemeral=True
             )
 
+    try:
         mensagem = await interaction.channel.send(
             embed=criar_embed_painel(),
             view=SeletorView()
         )
 
-        config["painel_canal_id"] = mensagem.channel.id
-        config["painel_mensagem_id"] = mensagem.id
+        paineis[guild_id] = {
+            "canal_id": mensagem.channel.id,
+            "mensagem_id": mensagem.id
+        }
+
         salvar("config.json", config)
 
         return await interaction.followup.send(
-            "✅ O painel antigo foi apagado. Um novo painel foi publicado!",
+            "✅ Painel publicado neste servidor com sucesso!",
             ephemeral=True
         )
 
-    await interaction.response.send_message(
-        embed=criar_embed_painel(),
-        view=SeletorView()
-    )
-
-    mensagem = await interaction.original_response()
-    config["painel_canal_id"] = mensagem.channel.id
-    config["painel_mensagem_id"] = mensagem.id
-    salvar("config.json", config)
+    except (discord.Forbidden, discord.HTTPException) as erro:
+        return await interaction.followup.send(
+            f"❌ Não foi possível publicar o painel: {erro}",
+            ephemeral=True
+        )
 
 
 # ==============================
