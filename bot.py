@@ -83,6 +83,9 @@ bot = commands.Bot(
 import sorteios
 sorteios.registrar(bot)
 
+import filas
+filas.registrar(bot)
+
 
 # ==============================
 # EMBED DO PEDIDO
