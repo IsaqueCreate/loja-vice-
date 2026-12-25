@@ -1053,6 +1053,27 @@ class TicketFecharView(discord.ui.View):
 
             await interaction.response.edit_message(view=self)
 
+            # Manter somente cliente e responsável no tópico.
+            cliente_id = int(ticket.get("cliente", uid))
+            removidos = set()
+
+            for cargo in interaction.guild.roles:
+                if cargo.name not in [CARGO_RESPONSAVEL, CARGO_ADMIN]:
+                    continue
+
+                for membro in cargo.members:
+                    if membro.bot or membro.id in {cliente_id, interaction.user.id}:
+                        continue
+                    if membro.id in removidos:
+                        continue
+
+                    removidos.add(membro.id)
+
+                    try:
+                        await interaction.channel.remove_user(membro)
+                    except discord.HTTPException as erro:
+                        print(f"[TICKETS] Erro ao remover {membro}: {erro}")
+
             await interaction.channel.send(
                 f"🎫 **Atendimento assumido!**\n\n"
                 f"O responsável **{interaction.user.display_name}** "
