@@ -73,6 +73,32 @@ def localizar_ticket(canal_id):
             return uid, dados
     return None, None
 
+
+async def aplicar_privacidade(thread, cliente_id, responsavel_id):
+    bot_id = thread.guild.me.id
+    permitidos = {int(cliente_id), int(responsavel_id), bot_id}
+
+    membros = await thread.fetch_members()
+    falhas = []
+
+    for participante in membros:
+        membro_id = participante.id
+
+        if membro_id in permitidos:
+            continue
+
+        try:
+            await thread.remove_user(discord.Object(id=membro_id))
+        except discord.HTTPException as erro:
+            falhas.append(membro_id)
+            print(f"[TICKETS V2] Não foi possível remover {membro_id}: {erro}")
+
+    if falhas:
+        raise RuntimeError(
+            f"Não foi possível remover todos os participantes: {falhas}"
+        )
+
+
 def embed_painel():
     embed = discord.Embed(
         title="💎 CENTRAL DE ATENDIMENTO",
@@ -136,72 +162,166 @@ async def gerar_transcricao(thread):
 
     return caminho
 
-async def encerrar_ticket(interaction, uid, ticket):
-    thread = interaction.channel
+async def processar_exclusao(bot, uid, ticket):
+    canal_id = int(ticket.get("canal_id", 0))
+    excluir_em = ticket.get("excluir_em")
 
+    try:
+        thread = bot.get_channel(canal_id)
+
+        if thread is None:
+            try:
+                thread = await bot.fetch_channel(canal_id)
+            except discord.NotFound:
+                thread = None
+
+        if thread is None:
+            async with lock:
+                atual = tickets.get(uid)
+                if atual and int(atual.get("canal_id", 0)) == canal_id:
+                    tickets.pop(uid, None)
+                    salvar(ARQUIVO_TICKETS, tickets)
+            return
+
+        if not isinstance(thread, discord.Thread):
+            print(f"[TICKETS V2] Canal {canal_id} não é um tópico.")
+            return
+
+        if not ticket.get("transcricao_enviada"):
+            caminho = await gerar_transcricao(thread)
+
+            await thread.send(
+                "🔒 **Atendimento encerrado!** A transcrição foi salva."
+            )
+            await thread.send(file=discord.File(caminho))
+
+            ticket["transcricao"] = str(caminho)
+            ticket["transcricao_enviada"] = True
+            salvar(ARQUIVO_TICKETS, tickets)
+
+        if not ticket.get("historico_registrado"):
+            registro = {
+                "ticket_id": canal_id,
+                "cliente_id": int(uid),
+                "categoria": ticket.get("categoria"),
+                "responsavel_id": ticket.get("responsavel_id"),
+                "prioridade": ticket.get("prioridade", "normal"),
+                "fechado_por": ticket.get("fechado_por"),
+                "fechado_em": ticket.get("fechado_em"),
+                "transcricao": ticket.get("transcricao")
+            }
+
+            if not any(
+                int(item.get("ticket_id", 0)) == canal_id
+                for item in historico
+            ):
+                historico.append(registro)
+                salvar(ARQUIVO_HISTORICO, historico)
+
+            ticket["historico_registrado"] = True
+            salvar(ARQUIVO_TICKETS, tickets)
+
+        if not excluir_em:
+            excluir_em = datetime.now(timezone.utc).timestamp() + 20
+            ticket["excluir_em"] = excluir_em
+            salvar(ARQUIVO_TICKETS, tickets)
+
+        restante = max(
+            0,
+            float(excluir_em) - datetime.now(timezone.utc).timestamp()
+        )
+
+        if restante:
+            await asyncio.sleep(restante)
+
+        await thread.delete(reason="Atendimento encerrado pelo Gerente.")
+
+        async with lock:
+            atual = tickets.get(uid)
+            if atual and int(atual.get("canal_id", 0)) == canal_id:
+                tickets.pop(uid, None)
+                salvar(ARQUIVO_TICKETS, tickets)
+
+        print(f"[TICKETS V2] Ticket {canal_id} excluído definitivamente.")
+
+    except discord.NotFound:
+        async with lock:
+            atual = tickets.get(uid)
+            if atual and int(atual.get("canal_id", 0)) == canal_id:
+                tickets.pop(uid, None)
+                salvar(ARQUIVO_TICKETS, tickets)
+
+    except Exception as erro:
+        print(f"[TICKETS V2] Falha na exclusão do ticket {canal_id}: {erro}")
+        print(f"[TICKETS V2] Nova tentativa do ticket {canal_id} em 30 segundos.")
+
+        if not bot.is_closed():
+            asyncio.get_running_loop().call_later(
+                30,
+                agendar_exclusao,
+                bot,
+                uid,
+                ticket
+            )
+
+
+tarefas_exclusao = {}
+
+
+def agendar_exclusao(bot, uid, ticket):
+    canal_id = int(ticket.get("canal_id", 0))
+
+    if canal_id in tarefas_exclusao:
+        return
+
+    tarefa = asyncio.create_task(processar_exclusao(bot, uid, ticket))
+    tarefas_exclusao[canal_id] = tarefa
+    tarefa.add_done_callback(
+        lambda concluida, cid=canal_id: tarefas_exclusao.pop(cid, None)
+    )
+
+
+async def recuperar_exclusoes(bot):
+    await bot.wait_until_ready()
+
+    for uid, ticket in list(tickets.items()):
+        if ticket.get("encerrando"):
+            agendar_exclusao(bot, uid, ticket)
+
+
+async def encerrar_ticket(interaction, uid, ticket):
     if ticket.get("encerrando"):
         return await interaction.followup.send(
             "⚠️ Este atendimento já está sendo encerrado.",
             ephemeral=True
         )
 
+    agora = datetime.now(timezone.utc)
+
     ticket["encerrando"] = True
+    ticket["fechado_por"] = interaction.user.id
+    ticket["fechado_em"] = agora.isoformat()
+    ticket["excluir_em"] = agora.timestamp() + 20
     salvar(ARQUIVO_TICKETS, tickets)
 
-    try:
-        caminho = await gerar_transcricao(thread)
+    agendar_exclusao(interaction.client, uid, ticket)
 
-        registro = {
-            "ticket_id": thread.id,
-            "cliente_id": int(uid),
-            "categoria": ticket.get("categoria"),
-            "responsavel_id": ticket.get("responsavel_id"),
-            "prioridade": ticket.get("prioridade", "normal"),
-            "fechado_por": interaction.user.id,
-            "fechado_em": datetime.now(timezone.utc).isoformat(),
-            "transcricao": str(caminho)
-        }
-
-        await thread.send(
-            "🔒 **Atendimento encerrado!** A transcrição foi salva."
-        )
-
-        await thread.send(
-            file=discord.File(caminho)
-        )
-
-        historico.append(registro)
-        salvar(ARQUIVO_HISTORICO, historico)
-
-        async with lock:
-            tickets.pop(uid, None)
-            salvar(ARQUIVO_TICKETS, tickets)
-
-        await thread.edit(
-            archived=True,
-            locked=True,
-            reason="Atendimento encerrado pelo Gerente."
-        )
-
-        await interaction.followup.send(
-            "✅ Atendimento arquivado e transcrição registrada.",
-            ephemeral=True
-        )
-
-    except Exception as erro:
-        ticket["encerrando"] = False
-        salvar(ARQUIVO_TICKETS, tickets)
-        print(f"[TICKETS V2] Erro ao encerrar: {erro}")
-
-        await interaction.followup.send(
-            "❌ Falha ao encerrar. Verifique as permissões do bot.",
-            ephemeral=True
-        )
+    await interaction.followup.send(
+        "✅ Atendimento encerrado. A transcrição será salva e o tópico será excluído definitivamente em 20 segundos.",
+        ephemeral=True
+    )
 
 
 class TicketAcoesView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, assumido=False):
         super().__init__(timeout=None)
+
+        if assumido:
+            for item in self.children:
+                if getattr(item, "custom_id", None) == "gerente_v2_assumir":
+                    item.label = "Atendimento assumido"
+                    item.emoji = "✅"
+                    item.disabled = True
 
     @discord.ui.button(
         label="Assumir atendimento",
@@ -241,7 +361,30 @@ class TicketAcoesView(discord.ui.View):
             ticket["assumido_em"] = datetime.now(timezone.utc).isoformat()
             salvar(ARQUIVO_TICKETS, tickets)
 
-        await interaction.response.send_message(
+        try:
+            await aplicar_privacidade(
+                interaction.channel, int(uid), interaction.user.id
+            )
+        except Exception as erro:
+            async with lock:
+                _, ticket_atual = localizar_ticket(interaction.channel.id)
+                if ticket_atual and ticket_atual.get("responsavel_id") == interaction.user.id:
+                    ticket_atual.pop("responsavel_id", None)
+                    ticket_atual.pop("assumido_em", None)
+                    salvar(ARQUIVO_TICKETS, tickets)
+
+            print(f"[TICKETS V2] Falha ao aplicar privacidade: {erro}")
+            return await interaction.response.send_message(
+                "❌ Não foi possível restringir os participantes. Tente novamente.",
+                ephemeral=True
+            )
+
+        button.label = "Atendimento assumido"
+        button.emoji = "✅"
+        button.disabled = True
+
+        await interaction.response.edit_message(view=self)
+        await interaction.followup.send(
             f"✅ Atendimento assumido por {interaction.user.mention}."
         )
 
@@ -401,6 +544,7 @@ class TicketPainelView(discord.ui.View):
 
 
 def registrar(bot):
+    bot.add_listener(recuperar_exclusoes, "on_ready")
     bot.add_view(TicketPainelView())
     bot.add_view(TicketAcoesView())
 
@@ -486,6 +630,13 @@ def registrar(bot):
                 "❌ Ticket não encontrado.", ephemeral=True
             )
 
+        if ticket.get("encerrando"):
+            return await interaction.response.send_message(
+                "❌ Este atendimento está sendo encerrado.", ephemeral=True
+            )
+
+        responsavel_anterior = ticket.get("responsavel_id")
+
         try:
             await interaction.channel.add_user(membro)
         except discord.HTTPException:
@@ -493,10 +644,44 @@ def registrar(bot):
                 "❌ Não consegui adicionar o novo responsável.", ephemeral=True
             )
 
+        try:
+            await aplicar_privacidade(
+                interaction.channel, int(uid), membro.id
+            )
+        except Exception as erro:
+            if responsavel_anterior:
+                try:
+                    await interaction.channel.add_user(
+                        discord.Object(id=int(responsavel_anterior))
+                    )
+                except discord.HTTPException:
+                    pass
+            elif membro.id != interaction.user.id:
+                try:
+                    await interaction.channel.remove_user(membro)
+                except discord.HTTPException:
+                    pass
+
+            print(f"[TICKETS V2] Falha na transferência: {erro}")
+            return await interaction.response.send_message(
+                "❌ Não foi possível concluir a transferência. Tente novamente.",
+                ephemeral=True
+            )
+
         ticket["responsavel_id"] = membro.id
+        ticket["assumido_em"] = datetime.now(timezone.utc).isoformat()
         ticket["transferido_por"] = interaction.user.id
         ticket["transferido_em"] = datetime.now(timezone.utc).isoformat()
         salvar(ARQUIVO_TICKETS, tickets)
+
+        try:
+            mensagens = [mensagem async for mensagem in interaction.channel.history(limit=30, oldest_first=True)]
+            for mensagem in mensagens:
+                if mensagem.author.id == interaction.client.user.id and mensagem.components:
+                    await mensagem.edit(view=TicketAcoesView(assumido=True))
+                    break
+        except discord.HTTPException as erro:
+            print(f"[TICKETS V2] Não foi possível atualizar o botão após transferência: {erro}")
 
         await interaction.response.send_message(
             f"🔄 Atendimento transferido para {membro.mention}."
@@ -552,6 +737,17 @@ def registrar(bot):
                 "❌ Ticket não encontrado.", ephemeral=True
             )
 
+        if ticket.get("encerrando"):
+            return await interaction.response.send_message(
+                "❌ Este atendimento está sendo encerrado.", ephemeral=True
+            )
+
+        if ticket.get("responsavel_id"):
+            return await interaction.response.send_message(
+                "❌ Não é possível adicionar participantes após assumir o atendimento.",
+                ephemeral=True
+            )
+
         try:
             await interaction.channel.add_user(membro)
         except discord.HTTPException:
@@ -582,9 +778,19 @@ def registrar(bot):
                 "❌ Ticket não encontrado.", ephemeral=True
             )
 
+        if ticket.get("encerrando"):
+            return await interaction.response.send_message(
+                "❌ Este atendimento está sendo encerrado.", ephemeral=True
+            )
+
         if membro.id == int(uid):
             return await interaction.response.send_message(
                 "❌ Não é permitido remover o cliente.", ephemeral=True
+            )
+
+        if ticket.get("responsavel_id") and membro.id == int(ticket["responsavel_id"]):
+            return await interaction.response.send_message(
+                "❌ Não é permitido remover o responsável atual.", ephemeral=True
             )
 
         try:
