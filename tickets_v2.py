@@ -544,7 +544,10 @@ class TicketPainelView(discord.ui.View):
 
 
 def registrar(bot):
-    bot.add_listener(recuperar_exclusoes, "on_ready")
+    async def ao_iniciar():
+        await recuperar_exclusoes(bot)
+
+    bot.add_listener(ao_iniciar, "on_ready")
     bot.add_view(TicketPainelView())
     bot.add_view(TicketAcoesView())
 
