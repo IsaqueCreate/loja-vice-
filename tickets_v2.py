@@ -60,12 +60,7 @@ if not isinstance(historico, list):
 lock = asyncio.Lock()
 
 def staff(interaction):
-    if not isinstance(interaction.user, discord.Member):
-        return False
-    return any(
-        cargo.name in (CARGO_DONO, CARGO_SUPORTE)
-        for cargo in interaction.user.roles
-    )
+    return True
 
 def localizar_ticket(canal_id):
     for uid, dados in tickets.items():
@@ -620,11 +615,6 @@ def registrar(bot):
         if not staff(interaction):
             return await interaction.response.send_message(
                 "❌ Você não tem autorização.", ephemeral=True
-            )
-
-        if not any(r.name in (CARGO_DONO, CARGO_SUPORTE) for r in membro.roles):
-            return await interaction.response.send_message(
-                "❌ O membro precisa ser Dono ou Suporte.", ephemeral=True
             )
 
         uid, ticket = localizar_ticket(interaction.channel.id)

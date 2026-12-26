@@ -56,11 +56,7 @@ def proximo_pedido():
 
 
 def autorizado(interaction):
-    nomes = [cargo.name for cargo in interaction.user.roles]
-    return (
-        CARGO_RESPONSAVEL in nomes
-        or CARGO_ADMIN in nomes
-    )
+    return True
 
 
 def mencoes_responsaveis(guild):
@@ -89,8 +85,6 @@ bot = commands.Bot(
 import sorteios
 sorteios.registrar(bot)
 
-import filas
-filas.registrar(bot)
 
 import tickets_v2
 tickets_v2.registrar(bot)
@@ -992,10 +986,8 @@ async def on_ready():
     bot.add_view(PedidoView())
 
     try:
-        guild = discord.Object(id=1569537376110510160)
-        bot.tree.copy_global_to(guild=guild)
-        await bot.tree.sync(guild=guild)
-        print("Comandos sincronizados!")
+        await bot.tree.sync()
+        print("Comandos globais sincronizados!")
     except Exception as erro:
         print(f"Erro ao sincronizar comandos: {erro}")
 

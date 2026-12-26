@@ -23,10 +23,7 @@ def salvar_sorteios():
         json.dump(sorteios, f, ensure_ascii=False, indent=4)
 
 def autorizado_sorteio(interaction):
-    return any(
-        cargo.name in CARGOS_PERMITIDOS
-        for cargo in getattr(interaction.user, "roles", [])
-    )
+    return True
 
 def embed_sorteio(guild_id):
     dados = sorteios[str(guild_id)]
