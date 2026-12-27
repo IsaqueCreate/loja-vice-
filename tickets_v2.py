@@ -5,6 +5,7 @@ from pathlib import Path
 import asyncio
 import json
 import os
+import config_geral
 
 PAINEL_ID = 1570045829538906183
 DESTINO_ID = 1584208951501783221
@@ -60,7 +61,7 @@ if not isinstance(historico, list):
 lock = asyncio.Lock()
 
 def staff(interaction):
-    return True
+    return config_geral.autorizado(interaction)
 
 def localizar_ticket(canal_id):
     for uid, dados in tickets.items():
@@ -409,15 +410,18 @@ class TicketAcoesView(discord.ui.View):
 
 
 class TicketCategoriaSelect(discord.ui.Select):
-    def __init__(self):
+    def __init__(self, guild_id):
+        categorias = config_geral.tickets(guild_id).get(
+            "categorias", CATEGORIAS
+        )
         opcoes = [
             discord.SelectOption(
-                label=nome,
+                label=nome[:100],
                 value=chave,
                 emoji=emoji,
-                description=f"Abrir atendimento: {nome}"
+                description=f"Abrir atendimento: {nome}"[:100]
             )
-            for chave, (emoji, nome) in CATEGORIAS.items()
+            for chave, (emoji, nome) in categorias.items()
         ]
 
         super().__init__(
@@ -460,11 +464,13 @@ class TicketCategoriaSelect(discord.ui.Select):
                 tickets.pop(uid, None)
                 salvar(ARQUIVO_TICKETS, tickets)
 
-            destino = interaction.guild.get_channel(DESTINO_ID)
+            cfg_tickets = config_geral.tickets(interaction.guild.id)
+            destino_id = int(cfg_tickets.get("destino_id") or DESTINO_ID)
+            destino = interaction.guild.get_channel(destino_id)
 
             if destino is None:
                 try:
-                    destino = await interaction.guild.fetch_channel(DESTINO_ID)
+                    destino = await interaction.guild.fetch_channel(destino_id)
                 except discord.HTTPException:
                     destino = None
 
@@ -475,7 +481,13 @@ class TicketCategoriaSelect(discord.ui.Select):
                 )
 
             chave = self.values[0]
-            emoji, nome = CATEGORIAS[chave]
+            categorias_servidor = cfg_tickets.get("categorias", CATEGORIAS)
+            if chave not in categorias_servidor:
+                return await interaction.followup.send(
+                    "❌ Esta categoria não está mais disponível.",
+                    ephemeral=True
+                )
+            emoji, nome = categorias_servidor[chave]
 
             try:
                 thread = await destino.create_thread(
@@ -533,9 +545,9 @@ class TicketCategoriaSelect(discord.ui.Select):
 
 
 class TicketPainelView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, guild_id):
         super().__init__(timeout=None)
-        self.add_item(TicketCategoriaSelect())
+        self.add_item(TicketCategoriaSelect(guild_id))
 
 
 def registrar(bot):
@@ -543,7 +555,14 @@ def registrar(bot):
         await recuperar_exclusoes(bot)
 
     bot.add_listener(ao_iniciar, "on_ready")
-    bot.add_view(TicketPainelView())
+    for guild in bot.guilds:
+        cfg = config_geral.tickets(guild.id)
+        mensagem_id = cfg.get("mensagem_id")
+        if mensagem_id:
+            bot.add_view(
+                TicketPainelView(guild.id),
+                message_id=int(mensagem_id)
+            )
     bot.add_view(TicketAcoesView())
 
     @bot.tree.command(
@@ -557,48 +576,50 @@ def registrar(bot):
                 ephemeral=True
             )
 
-        await interaction.response.defer(ephemeral=True)
-
-        canal = bot.get_channel(PAINEL_ID)
-
-        if canal is None:
-            try:
-                canal = await bot.fetch_channel(PAINEL_ID)
-            except discord.HTTPException:
-                canal = None
-
-        if not isinstance(canal, discord.TextChannel):
-            return await interaction.followup.send(
-                "❌ Canal do painel não encontrado.",
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Este comando só pode ser usado em um servidor.",
                 ephemeral=True
             )
 
-        mensagem_id = config.get("mensagem_id")
+        if not isinstance(interaction.channel, discord.TextChannel):
+            return await interaction.response.send_message(
+                "❌ Execute o comando em um canal de texto.",
+                ephemeral=True
+            )
 
-        if mensagem_id:
+        await interaction.response.defer(ephemeral=True)
+
+        canal = interaction.channel
+        cfg_tickets = config_geral.tickets(interaction.guild.id)
+        mensagem_id = cfg_tickets.get("mensagem_id")
+        canal_anterior_id = cfg_tickets.get("painel_canal_id")
+
+        if mensagem_id and str(canal_anterior_id) == str(canal.id):
             try:
                 mensagem = await canal.fetch_message(int(mensagem_id))
                 await mensagem.edit(
                     embed=embed_painel(),
-                    view=TicketPainelView()
+                    view=TicketPainelView(interaction.guild.id)
                 )
                 return await interaction.followup.send(
-                    "✅ Painel atualizado!",
+                    "✅ Painel atualizado neste canal!",
                     ephemeral=True
                 )
-            except discord.NotFound:
+            except (discord.NotFound, discord.HTTPException):
                 pass
 
         mensagem = await canal.send(
             embed=embed_painel(),
-            view=TicketPainelView()
+            view=TicketPainelView(interaction.guild.id)
         )
 
-        config["mensagem_id"] = mensagem.id
-        salvar(ARQUIVO_CONFIG, config)
+        cfg_tickets["mensagem_id"] = mensagem.id
+        cfg_tickets["painel_canal_id"] = canal.id
+        config_geral.salvar()
 
         await interaction.followup.send(
-            "✅ Painel publicado!",
+            "✅ Painel publicado neste canal!",
             ephemeral=True
         )
 

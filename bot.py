@@ -5,6 +5,7 @@ from discord.ext import commands
 import json
 import os
 import asyncio
+import config_geral
 # ==============================
 # CONFIGURACOES DA VICE STORE
 # ==============================
@@ -56,7 +57,7 @@ def proximo_pedido():
 
 
 def autorizado(interaction):
-    return True
+    return config_geral.autorizado(interaction)
 
 
 def mencoes_responsaveis(guild):
@@ -310,11 +311,13 @@ class QuantidadeModal(discord.ui.Modal):
 
         guild = interaction.guild
 
-        categoria = guild.get_channel(CATEGORIA_ID)
+        cfg_loja = config_geral.loja(guild.id)
+        categoria_id = int(cfg_loja.get('categoria_pedidos_id') or CATEGORIA_ID)
+        categoria = guild.get_channel(categoria_id)
 
         if categoria is None:
             try:
-                categoria = await guild.fetch_channel(CATEGORIA_ID)
+                categoria = await guild.fetch_channel(categoria_id)
             except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                 return await interaction.followup.send(
                     "❌ Não encontrei a categoria de pedidos. Confira o ID.",
@@ -933,6 +936,181 @@ async def vendas(interaction: discord.Interaction):
     )
 
 
+
+# ==============================
+# EDITAR CONFIGURACOES GERAIS
+# ==============================
+class ConfigLojaModal(discord.ui.Modal, title="Configurações da Loja"):
+    categoria_id = discord.ui.TextInput(
+        label="ID da categoria dos pedidos", max_length=22
+    )
+    pix = discord.ui.TextInput(
+        label="Chave Pix (vazio mantém a atual)",
+        required=False, max_length=200
+    )
+
+    def __init__(self, guild_id):
+        super().__init__()
+        self.guild_id = guild_id
+        cfg = config_geral.loja(guild_id)
+        self.categoria_id.default = str(
+            cfg.get("categoria_pedidos_id") or CATEGORIA_ID
+        )
+        self.pix.default = str(cfg.get("pix") or "")
+
+    async def on_submit(self, interaction):
+        try:
+            cid = int(self.categoria_id.value.strip())
+        except ValueError:
+            return await interaction.response.send_message(
+                "❌ ID da categoria inválido.", ephemeral=True
+            )
+
+        categoria = interaction.guild.get_channel(cid)
+        if categoria is None:
+            try:
+                categoria = await interaction.guild.fetch_channel(cid)
+            except discord.HTTPException:
+                categoria = None
+
+        if not isinstance(categoria, discord.CategoryChannel):
+            return await interaction.response.send_message(
+                "❌ Não encontrei uma categoria válida.", ephemeral=True
+            )
+
+        cfg = config_geral.loja(self.guild_id)
+        cfg["categoria_pedidos_id"] = categoria.id
+        nova_pix = self.pix.value.strip()
+        if nova_pix:
+            cfg["pix"] = nova_pix
+        config_geral.salvar()
+
+        await interaction.response.send_message(
+            f"✅ Loja atualizada!\nCategoria: {categoria.mention}\n"
+            f"Chave Pix: {'atualizada' if nova_pix else 'mantida'}.",
+            ephemeral=True
+        )
+
+
+class ConfigTicketsModal(discord.ui.Modal, title="Configurações dos Tickets"):
+    destino_id = discord.ui.TextInput(
+        label="ID do canal de destino", max_length=22
+    )
+    categorias = discord.ui.TextInput(
+        label="Categorias: chave|emoji|nome (uma por linha)",
+        style=discord.TextStyle.paragraph,
+        max_length=1800
+    )
+
+    def __init__(self, guild_id):
+        super().__init__()
+        self.guild_id = guild_id
+        cfg = config_geral.tickets(guild_id)
+        self.destino_id.default = str(cfg.get("destino_id") or "")
+        atuais = cfg.get("categorias", config_geral.CATEGORIAS_PADRAO)
+        self.categorias.default = "\n".join(
+            f"{chave}|{valor[0]}|{valor[1]}"
+            for chave, valor in atuais.items()
+        )
+
+    async def on_submit(self, interaction):
+        try:
+            cid = int(self.destino_id.value.strip())
+        except ValueError:
+            return await interaction.response.send_message(
+                "❌ ID do canal inválido.", ephemeral=True
+            )
+
+        destino = interaction.guild.get_channel(cid)
+        if destino is None:
+            try:
+                destino = await interaction.guild.fetch_channel(cid)
+            except discord.HTTPException:
+                destino = None
+
+        if not isinstance(destino, discord.TextChannel):
+            return await interaction.response.send_message(
+                "❌ Não encontrei um canal de texto válido.", ephemeral=True
+            )
+
+        novas = {}
+        permitidas = set(config_geral.CATEGORIAS_PADRAO)
+        for linha in self.categorias.value.splitlines():
+            if not linha.strip():
+                continue
+            partes = linha.split("|", 2)
+            if len(partes) != 3:
+                return await interaction.response.send_message(
+                    "❌ Use chave|emoji|nome em cada linha.", ephemeral=True
+                )
+            chave, emoji, nome = (x.strip() for x in partes)
+            if chave not in permitidas or not emoji or not nome or chave in novas:
+                return await interaction.response.send_message(
+                    f"❌ Categoria inválida ou repetida: {chave}.",
+                    ephemeral=True
+                )
+            novas[chave] = [emoji, nome]
+
+        if not novas:
+            return await interaction.response.send_message(
+                "❌ Informe pelo menos uma categoria.", ephemeral=True
+            )
+
+        cfg = config_geral.tickets(self.guild_id)
+        cfg["destino_id"] = destino.id
+        cfg["categorias"] = novas
+        config_geral.salvar()
+
+        await interaction.response.send_message(
+            f"✅ Tickets atualizados!\nDestino: {destino.mention}\n"
+            f"Categorias salvas: {len(novas)}.",
+            ephemeral=True
+        )
+
+
+class EditarGeralView(discord.ui.View):
+    def __init__(self, guild_id):
+        super().__init__(timeout=300)
+        self.guild_id = guild_id
+
+    @discord.ui.button(label="Loja", emoji="🛒", style=discord.ButtonStyle.primary)
+    async def loja(self, interaction, button):
+        if interaction.guild is None or interaction.guild.id != self.guild_id:
+            return await interaction.response.send_message(
+                "❌ Servidor incorreto.", ephemeral=True
+            )
+        await interaction.response.send_modal(ConfigLojaModal(self.guild_id))
+
+    @discord.ui.button(label="Tickets", emoji="🎫", style=discord.ButtonStyle.secondary)
+    async def tickets(self, interaction, button):
+        if interaction.guild is None or interaction.guild.id != self.guild_id:
+            return await interaction.response.send_message(
+                "❌ Servidor incorreto.", ephemeral=True
+            )
+        await interaction.response.send_modal(ConfigTicketsModal(self.guild_id))
+
+
+@bot.tree.command(
+    name="editar_geral",
+    description="Editar as configurações da Loja e dos Tickets"
+)
+async def editar_geral(interaction: discord.Interaction):
+    if not autorizado(interaction):
+        return await interaction.response.send_message(
+            "❌ Você não tem autorização.", ephemeral=True
+        )
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.", ephemeral=True
+        )
+    await interaction.response.send_message(
+        "⚙️ **CONFIGURAÇÕES GERAIS**\nEscolha o sistema que deseja configurar.\n"
+        "As configurações são independentes por servidor.",
+        view=EditarGeralView(interaction.guild.id),
+        ephemeral=True
+    )
+
+
 # ==============================
 # CADASTRAR CHAVE PIX
 # ==============================
@@ -958,7 +1136,12 @@ async def cadastrar_pix(interaction: discord.Interaction, chave: str):
             ephemeral=True
         )
 
-    salvar("pix.json", {"chave": chave})
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "❌ Use este comando dentro de um servidor.", ephemeral=True
+        )
+    config_geral.loja(interaction.guild.id)["pix"] = chave
+    config_geral.salvar()
 
     await interaction.response.send_message(
         "💰🎈 Chave Pix cadastrada com sucesso!",
