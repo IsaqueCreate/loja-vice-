@@ -8,10 +8,7 @@ CANAL_GERAL_ID = 1577328727891771482
 TEMPO_CASTIGO = 5
 TEMPO_AVISO = 30
 
-MENSAGEM_AVISO = (
-    "Você não pode divulgar, vender, atrapalhar "
-    "ou qualquer outra coisa do tipo aqui"
-)
+MENSAGEM_AVISO = "Não é permitido divulgar, vender ou atrapalhar o canal. Castigo: 5 minutos."
 
 LINK = re.compile(
     r"(https?://\S+|www\.\S+|discord\.gg/\S+|"
