@@ -90,6 +90,9 @@ sorteios.registrar(bot)
 import tickets_v2
 tickets_v2.registrar(bot)
 
+import ranking
+ranking.registrar(bot)
+
 
 # ==============================
 # EMBED DO PEDIDO
@@ -1167,6 +1170,7 @@ async def on_ready():
             print(f"Não foi possível registrar o painel do servidor {guild_id}.")
 
     bot.add_view(PedidoView())
+    bot.add_view(ranking.RankPainelView())
 
     try:
         await bot.tree.sync()

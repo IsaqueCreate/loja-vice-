@@ -4,3 +4,4 @@ __pycache__/
 *.backup*
 *backup*.py
 *backup*.json
+ranking.json
