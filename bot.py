@@ -77,6 +77,7 @@ def dinheiro(valor):
 # ==============================
 
 intents = discord.Intents.default()
+intents.members = True
 intents.message_content = True
 
 bot = commands.Bot(
@@ -1157,6 +1158,37 @@ async def cadastrar_pix(interaction: discord.Interaction, chave: str):
 
 # ==============================
 # TICKETS V2 REGISTRADO EM MODULO SEPARADO
+
+
+@bot.event
+async def on_member_join(member):
+    canal = member.guild.get_channel(1584657140226855033)
+
+    if canal is None:
+        print("Canal de boas-vindas não encontrado.")
+        return
+
+    mensagem = await canal.send(
+        f"👋 Olá, {member.mention}! Seja muito bem-vindo à nossa comunidade de Free Fire! 🔥\n\n"
+        "Aqui você encontra:\n\n"
+        "🥊 Filas 1v1, 2v2, 3v3 e 4v4.\n"
+        "🏆 Ranking competitivo.\n"
+        "🎁 Eventos e sorteios.\n"
+        "🎮 Jogadores para formar seu squad.\n\n"
+        "**Não fique parado olhando os canais!**\n\n"
+        "Escolha uma fila, encontre seu adversário e venha jogar!\n\n"
+        "💙 Boa sorte e divirta-se!",
+        allowed_mentions=discord.AllowedMentions(users=True)
+    )
+
+    await asyncio.sleep(70)
+
+    try:
+        await mensagem.delete()
+    except discord.NotFound:
+        pass
+    except discord.Forbidden:
+        print("Sem permissão para apagar a mensagem de boas-vindas.")
 
 # INICIALIZACAO
 # ==============================
