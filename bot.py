@@ -77,6 +77,7 @@ def dinheiro(valor):
 # ==============================
 
 intents = discord.Intents.default()
+intents.message_content = True
 
 bot = commands.Bot(
     command_prefix="!",
@@ -92,6 +93,9 @@ tickets_v2.registrar(bot)
 
 import ranking
 ranking.registrar(bot)
+
+import anti_abuso
+anti_abuso.registrar(bot)
 
 
 # ==============================
