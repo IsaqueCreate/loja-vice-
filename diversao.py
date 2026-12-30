@@ -77,6 +77,8 @@ def usuario(guild_id, user_id):
     return u
 
 
+NIVEL_MAXIMO = 2_000_000
+
 def xp_necessario(nivel):
     marcos = {
         1: 0, 2: 100, 3: 250, 4: 450, 5: 700,
@@ -84,31 +86,41 @@ def xp_necessario(nivel):
         40: 27000, 50: 42000
     }
 
+    nivel = max(1, min(int(nivel), NIVEL_MAXIMO))
+
     if nivel <= 1:
         return 0
-    if nivel >= 50:
-        return marcos[50]
 
-    inferiores = [n for n in marcos if n <= nivel]
-    superiores = [n for n in marcos if n >= nivel]
-    a = max(inferiores)
-    b = min(superiores)
+    if nivel <= 50:
+        inferiores = [n for n in marcos if n <= nivel]
+        superiores = [n for n in marcos if n >= nivel]
+        a = max(inferiores)
+        b = min(superiores)
 
-    if a == b:
-        return marcos[a]
+        if a == b:
+            return marcos[a]
 
-    proporcao = (nivel - a) / (b - a)
-    return round(marcos[a] + proporcao * (marcos[b] - marcos[a]))
+        proporcao = (nivel - a) / (b - a)
+        return round(marcos[a] + proporcao * (marcos[b] - marcos[a]))
+
+    return 42000 + (nivel - 50) * 1000
 
 
 def calcular_nivel(xp):
-    nivel = 1
-    for n in range(2, 51):
-        if xp >= xp_necessario(n):
-            nivel = n
+    xp = max(0, int(xp))
+
+    inicio = 1
+    fim = NIVEL_MAXIMO
+
+    while inicio < fim:
+        meio = (inicio + fim + 1) // 2
+
+        if xp >= xp_necessario(meio):
+            inicio = meio
         else:
-            break
-    return nivel
+            fim = meio - 1
+
+    return inicio
 
 
 async def atualizar_cargo(member, nivel):
@@ -141,6 +153,18 @@ async def atualizar_cargo(member, nivel):
         print(f"Erro ao atualizar cargo de nível: {erro}")
 
 
+def aplicar_xp_membro(u, quantidade):
+    nivel_anterior = u.get("nivel", 1)
+    u["xp"] += quantidade
+    novo_nivel = calcular_nivel(u["xp"])
+
+    if novo_nivel > nivel_anterior:
+        u["vc"] += (novo_nivel - nivel_anterior) * 25
+        u["nivel"] = novo_nivel
+
+    return nivel_anterior, novo_nivel
+
+
 async def registrar_mensagem(message):
     if message.guild is None or message.author.bot:
         return
@@ -171,16 +195,34 @@ async def registrar_mensagem(message):
     u["ultima_mensagem_xp"] = conteudo.casefold()
     u["horario_mensagem_xp"] = agora
     u["ultimo_xp"] = agora
-    u["xp"] += random.randint(5, 15)
+
+    import pets
+    pets.registrar_xp_mensagem(message.guild.id, message.author.id)
+    multiplicador = pets.multiplicador_xp(
+        message.guild.id, message.author.id
+    )
+
+    xp_ganho = random.randint(5, 15) * multiplicador
+    xp_bonus = 0
+
     u["mensagens_dia"] += 1
     u["mensagens_semana"] += 1
 
-    nivel_anterior = u.get("nivel", 1)
-    novo_nivel = calcular_nivel(u["xp"])
+    if u["mensagens_dia"] >= 5 and not u["missao_diaria_paga"]:
+        u["vc"] += 50
+        xp_bonus += 50 * multiplicador
+        u["missao_diaria_paga"] = True
+
+    if u["mensagens_semana"] >= 30 and not u["missao_semanal_paga"]:
+        u["vc"] += 150
+        xp_bonus += 150 * multiplicador
+        u["missao_semanal_paga"] = True
+
+    nivel_anterior, novo_nivel = aplicar_xp_membro(
+        u, xp_ganho + xp_bonus
+    )
 
     if novo_nivel > nivel_anterior:
-        u["vc"] += (novo_nivel - nivel_anterior) * 25
-        u["nivel"] = novo_nivel
         await atualizar_cargo(message.author, novo_nivel)
 
         try:
@@ -190,14 +232,6 @@ async def registrar_mensagem(message):
             )
         except discord.HTTPException:
             pass
-
-    if u["mensagens_dia"] >= 5 and not u["missao_diaria_paga"]:
-        u["vc"] += 50
-        u["missao_diaria_paga"] = True
-
-    if u["mensagens_semana"] >= 30 and not u["missao_semanal_paga"]:
-        u["vc"] += 150
-        u["missao_semanal_paga"] = True
 
     if u["mensagens_dia"] >= 1 and "primeira_mensagem" not in u["conquistas"]:
         u["conquistas"].append("primeira_mensagem")
@@ -226,15 +260,38 @@ class DiversaoView(discord.ui.View):
             )
 
         recompensa = random.randint(20, 60)
+        xp_base = random.randint(10, 30)
+
+        import pets
+        multiplicador = pets.multiplicador_xp(
+            interaction.guild.id, interaction.user.id
+        )
+        xp_recebido = xp_base * multiplicador
+
         u["vc"] += recompensa
+        nivel_anterior, novo_nivel = aplicar_xp_membro(u, xp_recebido)
         u["caixa_dia"] = hoje
         salvar()
 
+        if novo_nivel > nivel_anterior:
+            await atualizar_cargo(interaction.user, novo_nivel)
+
         await interaction.response.send_message(
             f"🎁 **Caixa aberta!**\n\n"
-            f"Você recebeu **{recompensa} Vice Coins (VC)**!",
+            f"💰 Você recebeu **{recompensa} Vice Coins (VC)**!\n"
+            f"✨ Você recebeu **{xp_recebido} XP**!",
             ephemeral=True
         )
+
+    @discord.ui.button(
+        label="Meu Pet",
+        emoji="🐾",
+        style=discord.ButtonStyle.success,
+        custom_id="diversao:pet"
+    )
+    async def meu_pet(self, interaction, button):
+        import pets
+        await pets.abrir_pet(interaction)
 
     @discord.ui.button(
         label="Meu perfil",
@@ -246,7 +303,7 @@ class DiversaoView(discord.ui.View):
         u = usuario(interaction.guild.id, interaction.user.id)
         nivel = u["nivel"]
         atual = xp_necessario(nivel)
-        proximo = xp_necessario(nivel + 1) if nivel < 50 else atual
+        proximo = xp_necessario(nivel + 1) if nivel < NIVEL_MAXIMO else atual
 
         embed = discord.Embed(
             title=f"👤 Perfil de {interaction.user.display_name}",
@@ -256,7 +313,7 @@ class DiversaoView(discord.ui.View):
         embed.add_field(name="✨ XP", value=f'{u["xp"]:,}'.replace(",", "."))
         embed.add_field(name="💰 Vice Coins", value=f'{u["vc"]} VC')
 
-        if nivel < 50:
+        if nivel < NIVEL_MAXIMO:
             progresso = u["xp"] - atual
             necessario = proximo - atual
             percentual = min(100, int(progresso / necessario * 100))
@@ -323,12 +380,12 @@ class DiversaoView(discord.ui.View):
                 f"**☀️ Missão diária**\n"
                 f"Enviar 5 mensagens válidas.\n"
                 f"Progresso: **{diaria}/5**\n"
-                f"Recompensa: **50 VC**\n"
+                f"Recompensa: **50 VC + 50 XP**\n"
                 f"Status: {'✅ Concluída' if u['missao_diaria_paga'] else '⏳ Em andamento'}\n\n"
                 f"**📅 Missão semanal**\n"
                 f"Enviar 30 mensagens válidas.\n"
                 f"Progresso: **{semanal}/30**\n"
-                f"Recompensa: **150 VC**\n"
+                f"Recompensa: **150 VC + 150 XP**\n"
                 f"Status: {'✅ Concluída' if u['missao_semanal_paga'] else '⏳ Em andamento'}"
             ),
             color=discord.Color.green()
@@ -364,6 +421,18 @@ class DiversaoView(discord.ui.View):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+
+    @discord.ui.button(
+        label="Batalhas de Pets",
+        emoji="⚔️",
+        style=discord.ButtonStyle.danger,
+        custom_id="diversao:batalhas_pets"
+    )
+    async def batalhas_pets(self, interaction, button):
+        import batalhas_pets
+        await batalhas_pets.abrir_painel(interaction)
+
+
 def registrar(bot):
 
     @bot.tree.command(
@@ -393,13 +462,14 @@ def registrar(bot):
             title="🎮 CENTRAL DE DIVERSÃO",
             description=(
                 "Bem-vindo à Central de Diversão do **Gerente 6**!\n\n"
-                "🎁 **Caixa diária** — receba Vice Coins.\n"
+                "🎁 **Caixa diária** — receba 20 a 60 VC e 10 a 30 XP.\n"
                 "👤 **Meu perfil** — acompanhe seu XP, nível e moedas.\n"
+                "🐾 **Meu Pet** — cadastre e acompanhe seu companheiro.\n"
                 "🏆 **Ranking** — dispute as primeiras posições.\n"
                 "📜 **Missões** — complete desafios diários e semanais.\n"
                 "🥇 **Conquistas** — acompanhe seus objetivos.\n\n"
                 f"💬 **XP por mensagens:** apenas no canal {canal_texto}.\n"
-                "Mensagens válidas podem gerar de 5 a 15 XP, respeitando o intervalo de 60 segundos.\n\n"
+                "Mensagens válidas geram 5 a 15 XP para você e 5 XP para seu pet, respeitando o intervalo de 60 segundos.\n\n"
                 "💙 Participe da comunidade e evolua!"
             ),
             color=discord.Color.blurple()
@@ -421,7 +491,7 @@ def registrar(bot):
     )
     async def cargo_nivel(
         interaction: discord.Interaction,
-        nivel: app_commands.Range[int, 2, 50],
+        nivel: app_commands.Range[int, 2, 2_000_000],
         cargo: discord.Role
     ):
         if interaction.guild is None:
