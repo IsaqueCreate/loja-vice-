@@ -98,6 +98,9 @@ ranking.registrar(bot)
 import anti_abuso
 anti_abuso.registrar(bot)
 
+import diversao
+diversao.registrar(bot)
+
 
 # ==============================
 # EMBED DO PEDIDO
@@ -1207,6 +1210,7 @@ async def on_ready():
 
     bot.add_view(PedidoView())
     bot.add_view(ranking.RankPainelView())
+    bot.add_view(diversao.DiversaoView())
 
     try:
         await bot.tree.sync()
