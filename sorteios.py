@@ -319,7 +319,7 @@ def registrar(bot):
 
     @bot.tree.command(
         name="sorteio",
-        description="Publica um novo painel de sorteio."
+        description="Publica ou atualiza o painel de sorteio."
     )
     @app_commands.describe(canal="Canal onde o sorteio será publicado")
     async def sorteio(interaction: discord.Interaction, canal: discord.TextChannel):
@@ -330,22 +330,55 @@ def registrar(bot):
             )
 
         guild_id = str(interaction.guild_id)
+        existente = sorteios.get(guild_id)
 
-        if guild_id in sorteios and sorteios[guild_id].get("aberto", True):
-            return await interaction.response.send_message(
-                "❌ Já existe um sorteio aberto. Encerre-o primeiro.",
-                ephemeral=True
-            )
+        await interaction.response.defer(ephemeral=True)
+
+        # Sorteio aberto: preservar todos os dados e atualizar a mensagem.
+        if existente and existente.get("aberto", True):
+            if await atualizar_painel(bot, interaction.guild_id):
+                return await interaction.followup.send(
+                    "✅ Painel do sorteio existente atualizado! "
+                    "Participantes e números foram preservados.",
+                    ephemeral=True
+                )
+
+            permissoes = canal.permissions_for(interaction.guild.me)
+
+            if not permissoes.view_channel or not permissoes.send_messages or not permissoes.embed_links:
+                return await interaction.followup.send(
+                    "❌ Não consegui atualizar o painel antigo nem publicar "
+                    "um substituto. Confira as permissões.",
+                    ephemeral=True
+                )
+
+            try:
+                mensagem = await canal.send(
+                    embed=embed_sorteio(interaction.guild_id),
+                    view=SorteioView()
+                )
+                existente["canal_id"] = canal.id
+                existente["mensagem_id"] = mensagem.id
+                salvar_sorteios()
+
+                return await interaction.followup.send(
+                    f"✅ Painel recuperado em {canal.mention}! "
+                    "Os participantes e números foram preservados.",
+                    ephemeral=True
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                return await interaction.followup.send(
+                    "❌ Não consegui recuperar o painel. Confira minhas permissões.",
+                    ephemeral=True
+                )
 
         permissoes = canal.permissions_for(interaction.guild.me)
 
         if not permissoes.view_channel or not permissoes.send_messages or not permissoes.embed_links:
-            return await interaction.response.send_message(
+            return await interaction.followup.send(
                 "❌ Não tenho permissão para publicar nesse canal.",
                 ephemeral=True
             )
-
-        await interaction.response.defer(ephemeral=True)
 
         dados = {
             "canal_id": canal.id,
@@ -381,7 +414,7 @@ def registrar(bot):
             )
 
         await interaction.followup.send(
-            f"✅ Painel publicado em {canal.mention}!",
+            f"✅ Novo painel de sorteio publicado em {canal.mention}!",
             ephemeral=True
         )
 

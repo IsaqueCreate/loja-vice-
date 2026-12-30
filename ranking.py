@@ -278,16 +278,66 @@ class EscolherVencedorView(discord.ui.View):
         )
 
 
+async def atualizar_painel_rank(bot, guild_id):
+    config = servidor(guild_id).get("painel", {})
+    canal_id = config.get("canal_id")
+    mensagem_id = config.get("mensagem_id")
+
+    if not canal_id or not mensagem_id:
+        return False
+
+    try:
+        canal = await bot.fetch_channel(int(canal_id))
+        mensagem = await canal.fetch_message(int(mensagem_id))
+
+        embed = discord.Embed(
+            title="🏆 RANKING DA ORGANIZAÇÃO",
+            description=(
+                "Acompanhe seu desempenho e dispute as primeiras "
+                "posições da organização!\n\n"
+                "👤 **Meu Perfil** — consulte suas estatísticas.\n"
+                "🏆 **Ranking Geral** — veja os 10 melhores jogadores."
+            ),
+            color=discord.Color.gold()
+        )
+        embed.set_footer(text="GERENTE • SISTEMA DE RANKING")
+
+        await mensagem.edit(embed=embed, view=RankPainelView())
+        return True
+
+    except discord.NotFound:
+        return False
+
+
 def registrar(bot):
 
     @bot.tree.command(
         name="rank",
-        description="Publicar o painel de ranking da organização"
+        description="Publicar ou atualizar o painel de ranking da organização"
     )
     async def rank(interaction: discord.Interaction):
         if interaction.guild is None:
             return await interaction.response.send_message(
                 "Use este comando dentro de um servidor.",
+                ephemeral=True
+            )
+
+        await interaction.response.defer(ephemeral=True)
+
+        try:
+            atualizado = await atualizar_painel_rank(
+                bot, interaction.guild.id
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            return await interaction.followup.send(
+                "❌ Não consegui acessar ou atualizar o painel anterior.",
+                ephemeral=True
+            )
+
+        if atualizado:
+            return await interaction.followup.send(
+                "✅ Painel de ranking atualizado! "
+                "Todas as estatísticas foram preservadas.",
                 ephemeral=True
             )
 
@@ -303,10 +353,27 @@ def registrar(bot):
         )
         embed.set_footer(text="GERENTE • SISTEMA DE RANKING")
 
-        await interaction.response.send_message(
-            embed=embed,
-            view=RankPainelView()
-        )
+        try:
+            mensagem = await interaction.channel.send(
+                embed=embed,
+                view=RankPainelView()
+            )
+
+            painel = servidor(interaction.guild.id).setdefault("painel", {})
+            painel["canal_id"] = mensagem.channel.id
+            painel["mensagem_id"] = mensagem.id
+            salvar()
+
+            await interaction.followup.send(
+                "✅ Painel de ranking publicado e registrado!",
+                ephemeral=True
+            )
+
+        except (discord.Forbidden, discord.HTTPException):
+            await interaction.followup.send(
+                "❌ Não consegui publicar o painel. Confira minhas permissões.",
+                ephemeral=True
+            )
 
     @bot.tree.command(
         name="definir_vencedor",
