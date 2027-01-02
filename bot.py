@@ -98,8 +98,13 @@ ranking.registrar(bot)
 import anti_abuso
 anti_abuso.registrar(bot)
 
+import batalhas_pets
+
 import diversao
 diversao.registrar(bot)
+
+import perfil_servidor
+perfil_servidor.registrar(bot)
 
 
 # ==============================
@@ -1211,6 +1216,7 @@ async def on_ready():
     bot.add_view(PedidoView())
     bot.add_view(ranking.RankPainelView())
     bot.add_view(diversao.DiversaoView())
+    bot.add_view(batalhas_pets.BatalhasView())
 
     try:
         await bot.tree.sync()
